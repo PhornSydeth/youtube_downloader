@@ -11,7 +11,10 @@ load_dotenv()
 
 # Configuration
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+BACKEND_URL = os.getenv(
+    "BACKEND_URL",
+    "https://youtubedownloader-production-125c.up.railway.app"
+)
 MAX_TELEGRAM_UPLOAD_SIZE = int(os.getenv("MAX_TELEGRAM_UPLOAD_SIZE", 50))
 # Setup logging
 logging.basicConfig(

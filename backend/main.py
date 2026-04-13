@@ -74,18 +74,24 @@ async def download_video(request: Request):
             raise HTTPException(status_code=400, detail="URL is required")
         logger.info(f"Processing download request for URL: {url} as {file_type}")
         quality_map = {
-            "best": "best",
-            "high": "best[ext=mp4]/best",
-            "medium": "best[height<=720]",
-            "low": "best[height<=360]"
+            "best": "bestvideo+bestaudio/best",
+            "high": "bestvideo[ext=mp4][height<=1080]+bestaudio/best[ext=mp4]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+            "medium": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+            "low": "bestvideo[height<=360]+bestaudio/best[height<=360]/best"
         }
-        format_option = quality_map.get(quality, "best")
+        if file_type == "mp3":
+            format_option = "bestaudio/best"
+        else:
+            format_option = quality_map.get(quality, "bestvideo+bestaudio/best")
+
         ydl_opts = {
             'outtmpl': os.path.join(DOWNLOAD_DIR, '%(title)s.%(ext)s'),
             'format': format_option,
             'quiet': False,
             'no_warnings': False,
         }
+        if file_type == "video":
+            ydl_opts['merge_output_format'] = 'mp4'
         if file_type == "mp3":
             ydl_opts['postprocessors'] = [{
                 'key': 'FFmpegExtractAudio',
@@ -124,7 +130,10 @@ async def download_video(request: Request):
                 'Requested format is not available' in err_msg or
                 'requested format not available' in err_msg
             ):
-                ydl_opts['format'] = 'best'
+                # Retry with a more flexible format selector.
+                ydl_opts['format'] = 'bestvideo+bestaudio/best'
+                if file_type == "video":
+                    ydl_opts['merge_output_format'] = 'mp4'
                 try:
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         info = ydl.extract_info(url, download=True)
@@ -138,8 +147,24 @@ async def download_video(request: Request):
                             if not mime:
                                 mime = "video/mp4"
                 except Exception as e2:
-                    logger.error(f"Download error (fallback): {str(e2)}")
-                    raise HTTPException(status_code=400, detail=f"{err_msg} | Fallback failed: {str(e2)}")
+                    logger.warning(f"Flexible fallback failed: {str(e2)}")
+                    # Final fallback to plain best format if the flexible selector still fails.
+                    ydl_opts['format'] = 'best'
+                    try:
+                        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                            info = ydl.extract_info(url, download=True)
+                            if file_type == "mp3":
+                                base = os.path.splitext(ydl.prepare_filename(info))[0]
+                                file_path = base + ".mp3"
+                                mime = "audio/mpeg"
+                            else:
+                                file_path = ydl.prepare_filename(info)
+                                mime, _ = mimetypes.guess_type(file_path)
+                                if not mime:
+                                    mime = "video/mp4"
+                    except Exception as e3:
+                        logger.error(f"Download error (final fallback): {str(e3)}")
+                        raise HTTPException(status_code=400, detail=f"{err_msg} | Fallback failed: {str(e2)} | Final fallback failed: {str(e3)}")
             elif 'Unsupported URL' in err_msg or 'unsupported url' in err_msg:
                 logger.error(f"Download error: {err_msg}")
                 raise HTTPException(
